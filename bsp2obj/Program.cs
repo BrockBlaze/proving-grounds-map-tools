@@ -2,30 +2,37 @@
 // .map file to one OBJ, using Reclaimer's map library (reclaimer/, GPL-3.0). For the games whose
 // editing kits cannot export level meshes (ODST, H2A, H4).
 // Copyright 2026 the Project Proving Grounds contributors. GPL-3.0 (LICENSE).
-// usage: bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--list]
+// usage: bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--fence <fence.txt>] [--list]
 //   --glass  also write every see-through triangle (a material named glass, window, fog or
 //            breakable) as one line of nine
 //            numbers, Halo axes (x y z x y z x y z): tools/glass_mask.py makes the map's glass mask
+//   --fence  also write every shoot-through triangle (a material named as a fence, grate, railing, chain link,
+//            mesh, bars, grill, lattice or cage; never a see-through one) the same way: tools/lidar_walls.py
+//            makes the H4 / H2A fences (see- and shoot-through, not cover) from it
 //   --list   print triangles per material (name, alpha mode, see-through or not)
 // The OBJ is written in the editing kits' axes (Y up: v X Z -Y) so tools/heightmap.py reads it
 // like the kits' own exports; units are world units.
 using System.Globalization;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using Reclaimer.Blam.Common;
 using Reclaimer.Geometry;
 
-var pos_args = args.Where((a, i) => !a.StartsWith("--") && (i == 0 || args[i - 1] != "--glass")).ToList();
-if (pos_args.Count < 2) { Console.WriteLine("usage: bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--list]"); return 1; }
+var pos_args = args.Where((a, i) => !a.StartsWith("--") && (i == 0 || (args[i - 1] != "--glass" && args[i - 1] != "--fence"))).ToList();
+if (pos_args.Count < 2) { Console.WriteLine("usage: bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--fence <fence.txt>] [--list]"); return 1; }
 int gi = Array.IndexOf(args, "--glass");
 string glassPath = gi >= 0 && gi + 1 < args.Length ? args[gi + 1] : null;
+int fi = Array.IndexOf(args, "--fence");
+string fencePath = fi >= 0 && fi + 1 < args.Length ? args[fi + 1] : null;
 bool list = args.Contains("--list");
 var cache = CacheFactory.ReadCacheFile(pos_args[0]);
 string filter = pos_args.Count > 2 ? pos_args[2] : null;
 using var w = new StreamWriter(pos_args[1]);
 using var gw = glassPath != null ? new StreamWriter(glassPath) : null;
+using var fw = fencePath != null ? new StreamWriter(fencePath) : null;
 var ci = CultureInfo.InvariantCulture;
 var perMaterial = new Dictionary<string, (string alpha, bool see, int tris)>();
-int vbase = 1, tris = 0, bsps = 0, glassTris = 0;
+int vbase = 1, tris = 0, bsps = 0, glassTris = 0, fenceTris = 0;
 
 static bool SeeThrough(Material m)
 {
@@ -35,6 +42,24 @@ static bool SeeThrough(Material m)
     string n = (m.Name ?? "").ToLowerInvariant();
     return n.Contains("glass") || n.Contains("window") || n.Contains("fog") || n.Contains("breakable");
 }
+
+static bool ShootThrough(Material m)
+{
+    if (m == null || SeeThrough(m)) return false;
+    // the material's own name (after its tag path, before any ", shader" suffix) as whole words: "bar" is a fence,
+    // "barrel" is not; a plural loses its "s" (bars, rails)
+    string n = (m.Name ?? "").ToLowerInvariant().Replace('/', '\\').Split(',')[0];
+    n = n[(n.LastIndexOf('\\') + 1)..];
+    if (n.Contains("chainlink") || n.Contains("railing")) return true;
+    string[] words = ["fence", "grate", "grating", "chain", "mesh", "rail", "bar", "grill", "grille", "lattice", "cage"];
+    foreach (var word in Regex.Split(n, @"[_\-. \d]+"))
+        if (words.Contains(word.Length > 3 && word.EndsWith('s') ? word[..^1] : word)) return true;
+    return false;
+}
+
+static void Tri(StreamWriter o, CultureInfo ci, Vector3 A, Vector3 C, Vector3 D) =>
+    o.WriteLine(string.Format(ci, "{0:0.###} {1:0.###} {2:0.###} {3:0.###} {4:0.###} {5:0.###} {6:0.###} {7:0.###} {8:0.###}",
+                              A.X, A.Y, A.Z, C.X, C.Y, C.Z, D.X, D.Y, D.Z));
 
 foreach (var item in cache.TagIndex)
 {
@@ -69,7 +94,7 @@ foreach (var item in cache.TagIndex)
                         w.WriteLine(string.Format(ci, "v {0:0.####} {1:0.####} {2:0.####}", p.X, p.Z, -p.Y));
                     foreach (var seg in mesh.Segments)
                     {
-                        bool see = SeeThrough(seg.Material);
+                        bool see = SeeThrough(seg.Material), shoot = ShootThrough(seg.Material);
                         var idx = mesh.GetTriangleIndicies(seg).ToList();
                         int segTris = 0;
                         for (int t = 0; t + 2 < idx.Count; t += 3)
@@ -78,13 +103,8 @@ foreach (var item in cache.TagIndex)
                             if (a == c || c == d || a == d || a >= pos.Count || c >= pos.Count || d >= pos.Count) continue;
                             w.WriteLine($"f {vbase + a} {vbase + c} {vbase + d}");
                             tris++; segTris++;
-                            if (see && gw != null)
-                            {
-                                var (A, C, D) = (world[a], world[c], world[d]);
-                                gw.WriteLine(string.Format(ci, "{0:0.###} {1:0.###} {2:0.###} {3:0.###} {4:0.###} {5:0.###} {6:0.###} {7:0.###} {8:0.###}",
-                                                           A.X, A.Y, A.Z, C.X, C.Y, C.Z, D.X, D.Y, D.Z));
-                                glassTris++;
-                            }
+                            if (see && gw != null) { Tri(gw, ci, world[a], world[c], world[d]); glassTris++; }
+                            if (shoot && fw != null) { Tri(fw, ci, world[a], world[c], world[d]); fenceTris++; }
                         }
                         if (list)
                         {
@@ -103,5 +123,5 @@ foreach (var item in cache.TagIndex)
 if (list)
     foreach (var kv in perMaterial.OrderByDescending(kv => kv.Value.see).ThenByDescending(kv => kv.Value.tris).Take(60))
         Console.WriteLine($"  {(kv.Value.see ? "SEE-THROUGH" : "solid      ")} {kv.Value.tris,7}  {kv.Value.alpha,-8} {kv.Key}");
-Console.WriteLine($"{bsps} bsps, {tris} triangles ({glassTris} see-through), {vbase - 1} vertices -> {pos_args[1]}");
+Console.WriteLine($"{bsps} bsps, {tris} triangles ({glassTris} see-through, {fenceTris} shoot-through), {vbase - 1} vertices -> {pos_args[1]}");
 return 0;

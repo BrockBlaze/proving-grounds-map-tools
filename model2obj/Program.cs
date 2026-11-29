@@ -10,7 +10,17 @@
 //                 header "SKN2", int bones, per bone: name (64 bytes), int parent, 16 floats world matrix, 16 floats local
 //                 matrix (row-major, System.Numerics), int vertices, per vertex: 4 bytes bone indices, 4 floats weights
 //   --tex <dir>   every material's textures as PNG in <dir> and <out>.mat.json {material: [{usage, file, tiling}]}
+//   (always) <out>.regions.json: the regions in tag order [{name, perms, owners (Reach instanced flair only)}]
 //   (always) <out>.markers.json: the model's markers [{name, bone, region, perm, pos, rot}] when it has any
+// other modes (each writes nothing but what it prints, except --tagnames and --bitmaps):
+//   model2obj <file.map> --list <filter>            render models whose tag name contains the filter
+//   model2obj <file.map> --bitmaps <filter> <dir>   every bitmap whose tag name contains the filter, as PNG
+//   model2obj <file.map> --tagnames <out.json>      every tag's index, class and name
+//   model2obj <file.map> --tag-at <hex,...>         the tag whose data holds each file offset
+//   model2obj <file.map> --addr <hex,...>           block pointers as file offsets
+//   model2obj <file.map> --ptr <hex,...>            file offsets as the pointer values tag data holds
+//   model2obj <file.map> --names <hex,...>          string ids by name
+//   model2obj <file.map> --sids <name,...>          each name's string id
 using System.Globalization;
 using System.Numerics;
 using System.Text;
@@ -65,7 +75,8 @@ if (args[1] == "--sids") {                                     // model2obj <map
     return 0;
 }
 if (args[1] == "--bitmaps") {                                  // model2obj <map> --bitmaps <filter> <out dir>: every
-    Directory.CreateDirectory(args[3]);                         // bitmap tag with the filter in its name, each submap a PNG
+    if (args.Length < 4) { Console.WriteLine("usage: model2obj <file.map> --bitmaps <filter> <out dir>"); return 1; }
+    Directory.CreateDirectory(args[3]);                        // bitmap tag with the filter in its name, each submap a PNG
     foreach (var t in cache.TagIndex.Where(t => t.ClassCode == "bitm" && t.TagName.Contains(args[2], StringComparison.OrdinalIgnoreCase)))
     {
         if (!ContentFactory.TryGetBitmapContent(t, out var bp)) continue;
@@ -160,7 +171,6 @@ for (int ri = 0; ri < model.Regions.Count; ri++)
                 if (uv != null && uv.Count == pos.Count)
                 {
                     var tb = mesh.TextureBounds;
-                    hasT = true;
                     foreach (var t0 in uv)
                     {
                         var t = tb.IsEmpty ? t0 : tb.Min + t0 * (tb.Max - tb.Min);
@@ -177,7 +187,7 @@ for (int ri = 0; ri < model.Regions.Count; ri++)
                 var bw = mesh.GetBlendWeights()?.ToList();
                 for (int k = 0; k < pos.Count; k++)
                 {
-                    if (mesh.BoneIndex.HasValue || bi == null)
+                    if (mesh.BoneIndex.HasValue || bi == null || k >= bi.Count)
                     {
                         skinIdx.Add(new byte[] { (byte)(mesh.BoneIndex ?? 0), 0, 0, 0 });
                         skinW.Add(new float[] { 1, 0, 0, 0 });
