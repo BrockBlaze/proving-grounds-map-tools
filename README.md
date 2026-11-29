@@ -5,8 +5,8 @@ Project Proving Grounds (PvP bots for MCC) to build data from each player's own 
 
 | Program | What it writes | Used by Project Proving Grounds for |
 |---|---|---|
-| `bsp2obj.exe` | a map's level geometry (every structure BSP and its instanced geometry) as one OBJ, and optionally its see-through triangles | rebuilding map data (height maps, glass masks) for Halo 2 Anniversary, Halo 4 and ODST, whose official mod kits cannot export these meshes |
-| `model2obj.exe` | a character's render model with every armor permutation, skeleton, skin weights, markers and textures | the 3D bots in the profile view (built once on each install) |
+| `bsp2obj.exe` | a map's level geometry (every structure BSP and its instanced geometry) as one OBJ, and optionally its see-through (glass) and shoot-through (fence) triangles | rebuilding map data (height maps, glass masks, fences) for Halo 2 Anniversary, Halo 4 and ODST, whose official mod kits cannot export these meshes |
+| `model2obj.exe` | a character's render model with every armor permutation, skeleton, skin weights, regions, markers and textures | the 3D bots in the profile view (built once on each install) |
 
 They are a separate project because they are built on [Reclaimer](https://github.com/Gravemind2401/Reclaimer), a Halo
 map library under the GNU General Public License v3.0, so these two programs are GPL-3.0 as well (LICENSE). Project
@@ -20,13 +20,14 @@ own, put `bsp2obj.exe` and `model2obj.exe` (with the rest of `bin\`) there, or s
 `HB_MAP_TOOLS` to the folder that holds them.
 
 ```
-bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--list]
+bsp2obj <file.map> <out.obj> [bsp name filter] [--glass <glass.txt>] [--fence <fence.txt>] [--list]
 model2obj <file.map> <tag name filter> <out.obj> [--uv] [--skin] [--tex <dir>]
 model2obj <file.map> --list <filter>          render models whose tag name contains the filter
 model2obj <file.map> --bitmaps <filter> <dir> every bitmap whose tag name contains the filter, as PNG
 ```
 
-Each program's full option list is at the top of its `Program.cs`.
+`model2obj` also has debugging modes for reading tag data (`--tagnames`, `--tag-at`, `--addr`, `--ptr`, `--names`,
+`--sids`). Each program's full option list, and the format of every file it writes, is at the top of its `Program.cs`.
 
 ## Building
 
